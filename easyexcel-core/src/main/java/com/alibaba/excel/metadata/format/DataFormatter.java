@@ -243,6 +243,36 @@ public class DataFormatter {
         return format;
     }
 
+    /**
+     * Returns a Format for the given BigDecimal value, preserving precision by passing the original
+     * BigDecimal to CellFormat instead of converting to double (which may lose precision).
+     * Falls back to the Double-based {@link #getFormat(Double, Short, String)} for non-conditional formats.
+     */
+    private Format getFormat(BigDecimal data, Short dataFormat, String dataFormatString) {
+        String formatStr = dataFormatString;
+
+        if (formatStr.contains(";") &&
+            (formatStr.indexOf(';') != formatStr.lastIndexOf(';')
+                || rangeConditionalPattern.matcher(formatStr).matches()
+            )) {
+            try {
+                CellFormat cfmt = CellFormat.getInstance(locale, formatStr);
+                // Preserve BigDecimal precision; only convert to Date for date formats
+                Object cellValueO = data;
+                if (DateUtils.isADateFormat(dataFormat, formatStr) &&
+                    data.doubleValue() != 0.0) {
+                    cellValueO = DateUtils.getJavaDate(data.doubleValue(), use1904windowing);
+                }
+                return new CellFormatResultWrapper(cfmt.apply(cellValueO));
+            } catch (Exception e) {
+                LOGGER.warn("Formatting failed for format {}, falling back", formatStr, e);
+            }
+        }
+
+        // For non-conditional formats, delegate to the Double version (format string cache only)
+        return getFormat(data.doubleValue(), dataFormat, dataFormatString);
+    }
+
 
 
     private Format createFormat(Short dataFormat, String dataFormatString) {
@@ -647,7 +677,8 @@ public class DataFormatter {
      * @return a formatted number string
      */
     private String getFormattedNumberString(BigDecimal data, Short dataFormat, String dataFormatString) {
-        Format numberFormat = getFormat(data.doubleValue(), dataFormat, dataFormatString);
+        // Use BigDecimal overload to avoid precision loss from doubleValue() conversion
+        Format numberFormat = getFormat(data, dataFormat, dataFormatString);
         return E_NOTATION_PATTERN.matcher(numberFormat.format(data)).replaceFirst("E+$1");
     }
 
